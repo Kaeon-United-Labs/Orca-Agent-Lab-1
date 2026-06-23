@@ -57,7 +57,7 @@ export class EventLog {
 
   /** Appends a task entry. */
   async appendTask(content, author) {
-    return this.append({ content, tags: ['task'], author });
+    return this.append({ content, tags: ['orca-task', 'orca'], author });
   }
 
   /**
@@ -66,7 +66,7 @@ export class EventLog {
    * to a task entry when provided.
    */
   async appendNote(content, { subtype = null, taskId = null, author } = {}) {
-    const tags = subtype ? ['note', subtype] : ['note'];
+    const tags = subtype ? ['orca-note', 'orca', subtype] : ['orca-note', 'orca'];
     const links = taskId ? [{ target: taskId }] : undefined;
     return this.append({ content, tags, links, author });
   }

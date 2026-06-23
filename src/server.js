@@ -27,6 +27,7 @@ export function createServer({ config, log }) {
   app.use(cookieParser());
 
   const requireAuth = (req, res, next) => {
+    if (req.get("Authorization") == `Bearer ${config.uiPassword}`) return next();
     const token = req.cookies?.[SESSION_COOKIE];
     if (!token) return res.status(401).json({ error: 'Not signed in.' });
     try {

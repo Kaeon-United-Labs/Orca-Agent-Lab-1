@@ -239,6 +239,6 @@ input[type='password'], textarea {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .task { animation: settle 0.25s ease-out; }
+  /* .task { animation: settle 0.25s ease-out; } */
   @keyframes settle { from { opacity: 0; transform: translateY(4px); } }
 }

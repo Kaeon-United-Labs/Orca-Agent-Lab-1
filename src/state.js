@@ -34,9 +34,9 @@ function primaryType(entry) {
 
 function noteSubtype(entry) {
   const tags = entry?.properties?.tags;
-  if (!Array.isArray(tags) || tags.length < 2) return null;
-  const second = tags[1];
-  return ['claim', 'completion', 'failure', 'release'].includes(second) ? second : null;
+  if (!Array.isArray(tags) || tags.length < 3) return null;
+  const sub = tags[2];
+  return ['claim', 'completion', 'failure', 'release'].includes(sub) ? sub : null;
 }
 
 function linkTargets(entry) {
@@ -61,7 +61,7 @@ export function deriveTasks(entries) {
   const tasks = new Map(); // task id -> view
 
   for (const entry of entries) {
-    if (primaryType(entry) === 'task') {
+    if (primaryType(entry) === 'orca-task') {
       tasks.set(idString(entry._id), {
         id: idString(entry._id),
         content: entry.content,
@@ -75,7 +75,7 @@ export function deriveTasks(entries) {
   }
 
   for (const entry of entries) {
-    if (primaryType(entry) !== 'note') continue;
+    if (primaryType(entry) !== 'orca-note') continue;
     const targets = linkTargets(entry);
     for (const target of targets) {
       const task = tasks.get(target);
