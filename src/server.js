@@ -108,6 +108,10 @@ export function createServer({ config, log }) {
     }
   });
 
+  app.get('/api/status', (req, res) => {
+    res.json({ ok: true });
+  });
+
   app.use(express.static(PUBLIC_DIR));
 
   return app;
