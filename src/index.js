@@ -24,23 +24,31 @@ async function main() {
 
   const adapter = createLlmAdapter(config);
   const agent = new Agent({ config, log, adapter });
-  const app = createServer({ config, log });
 
-  const server = app.listen(config.port, () => {
-    console.log(`[orca] frontend listening on http://localhost:${config.port}`);
-  });
+  const server = config.cron != null ?
+    null :
+    createServer({ config, log }).listen(config.port, () => {
+      console.log(`[orca] frontend listening on http://localhost:${config.port}`);
+    });
 
   agent.start();
 
   const shutdown = async (signal) => {
     console.log(`[orca] ${signal} received, shutting down`);
-    server.close();
+    if (server != null) server.close();
     await agent.stop();
     await log.close();
     process.exit(0);
   };
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+  if(config.cron != null) {
+    setTimeout(() => {
+      console.log("JOB WINDOW EXPIRED - SHUTTING DOWN");
+      process.exit(0);
+    }, config.cron);
+  }
 }
 
 main().catch((error) => {

@@ -67,5 +67,6 @@ export function loadConfig() {
       process.env.JWT_SECRET && process.env.JWT_SECRET.trim() !== ''
         ? process.env.JWT_SECRET
         : crypto.randomBytes(32).toString('hex'),
+    cron: Number(process.env.CRON) || null
   };
 }
