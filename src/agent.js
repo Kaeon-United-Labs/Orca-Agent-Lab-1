@@ -117,7 +117,7 @@ export class Agent {
           deadline,
         }),
         sleep(this.config.taskTimeoutMs).then(() => ({
-          status: 'failed',
+          status: 'timeout',
           summary: `Execution exceeded TASK_TIMEOUT_MS (${this.config.taskTimeoutMs}ms) and was terminated.`,
           timedOut: true,
         })),
@@ -127,7 +127,8 @@ export class Agent {
     }
 
     // 2.3.6 — report the outcome.
-    const subtype = outcome.status === 'complete' ? 'completion' : 'failure';
+    const subtype = outcome.status === 'complete' ?
+      'completion' : (outcome.status === 'timeout' ? 'release' : 'failure');
     await this.log.appendNote(outcome.summary, { subtype, taskId: task.id });
     this.logger.log(`[agent] task ${task.id} resolved: ${subtype}`);
   }
