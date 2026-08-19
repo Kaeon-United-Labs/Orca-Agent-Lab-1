@@ -1,72 +1,79 @@
-import dotenv from 'dotenv';
-import crypto from 'node:crypto';
+"use strict";
 
-dotenv.config();
+require("dotenv").config();
 
 const REQUIRED_VARS = [
-  'NODE_ID',
-  'MONGO_URL',
-  'MONGO_DB',
-  'MONGO_COLLECTION',
-  'LLM_PROVIDER',
-  'LLM_MODEL',
-  'LLM_API_KEY',
-  'UI_PASSWORD',
-  'TASK_TIMEOUT_MS',
+	"NODE_ID",
+	"MONGO_URL",
+	"MONGO_DB",
+	"MONGO_COLLECTION",
+	"LLM_PROVIDER",
+	"LLM_MODEL",
+	"LLM_API_KEY",
+	"UI_PASSWORD",
+	"TASK_TIMEOUT_MS"
 ];
 
-const SUPPORTED_PROVIDERS = ['anthropic', 'openai', 'gemini', 'grok'];
+const VALID_PROVIDERS = new Set(["anthropic", "openai", "gemini", "grok"]);
 
-/**
- * Reads and validates all configuration from the environment (populated from
- * the .env file in the working directory). Per spec 2.6, the node fails to
- * start with a descriptive error if any required variable is absent or empty.
- */
-export function loadConfig() {
-  const missing = REQUIRED_VARS.filter(
-    (name) => process.env[name] === undefined || process.env[name].trim() === ''
-  );
-  if (missing.length > 0) {
-    throw new Error(
-      `Missing required environment variable(s): ${missing.join(', ')}. ` +
-        'Define them in a .env file in the working directory (see .env.example).'
-    );
-  }
+function loadConfig() {
+	const missing = REQUIRED_VARS.filter((name) => {
+		const value = process.env[name];
+		return value === undefined || value === "";
+	});
 
-  const provider = process.env.LLM_PROVIDER.trim().toLowerCase();
-  if (!SUPPORTED_PROVIDERS.includes(provider)) {
-    throw new Error(
-      `Unrecognized LLM_PROVIDER "${process.env.LLM_PROVIDER}". ` +
-        `Supported values: ${SUPPORTED_PROVIDERS.join(', ')}.`
-    );
-  }
+	if (missing.length > 0) {
+		// eslint-disable-next-line no-console
+		console.error(
+			`Orca Reach agent cannot start. Missing required environment variable(s): ${missing.join(", ")}.\n` +
+			"See .env.example for the full list of required configuration."
+		);
+		process.exit(1);
+	}
 
-  const taskTimeoutMs = Number(process.env.TASK_TIMEOUT_MS);
-  if (!Number.isFinite(taskTimeoutMs) || taskTimeoutMs <= 0) {
-    throw new Error(
-      `TASK_TIMEOUT_MS must be a positive number of milliseconds, got "${process.env.TASK_TIMEOUT_MS}".`
-    );
-  }
+	const provider = process.env.LLM_PROVIDER.trim().toLowerCase();
+	if (!VALID_PROVIDERS.has(provider)) {
+		// eslint-disable-next-line no-console
+		console.error(
+			`Orca Reach agent cannot start. LLM_PROVIDER "${process.env.LLM_PROVIDER}" is not recognized. ` +
+			`Must be one of: ${Array.from(VALID_PROVIDERS).join(", ")}.`
+		);
+		process.exit(1);
+	}
 
-  return {
-    nodeId: process.env.NODE_ID.trim(),
-    mongoUrl: process.env.MONGO_URL.trim(),
-    mongoDb: process.env.MONGO_DB.trim(),
-    mongoCollection: process.env.MONGO_COLLECTION.trim(),
-    llmProvider: provider,
-    llmModel: process.env.LLM_MODEL.trim(),
-    llmApiKey: process.env.LLM_API_KEY.trim(),
-    uiPassword: process.env.UI_PASSWORD,
-    taskTimeoutMs,
-    // Optional with sensible defaults (implementation-defined by the spec).
-    port: Number(process.env.PORT) || 3000,
-    pollIntervalMs: 5000, // fixed by spec 2.7.3
-    // JWT signing secret. If not provided, a random one is generated at boot,
-    // which simply invalidates frontend sessions across restarts.
-    jwtSecret:
-      process.env.JWT_SECRET && process.env.JWT_SECRET.trim() !== ''
-        ? process.env.JWT_SECRET
-        : crypto.randomBytes(32).toString('hex'),
-    cron: Number(process.env.CRON) || null
-  };
+	const taskTimeoutMs = Number(process.env.TASK_TIMEOUT_MS);
+	if (!Number.isFinite(taskTimeoutMs) || taskTimeoutMs <= 0) {
+		// eslint-disable-next-line no-console
+		console.error("Orca Reach agent cannot start. TASK_TIMEOUT_MS must be a positive number.");
+		process.exit(1);
+	}
+
+	return {
+		nodeId: process.env.NODE_ID,
+
+		mongoUrl: process.env.MONGO_URL,
+		mongoDb: process.env.MONGO_DB,
+		mongoCollection: process.env.MONGO_COLLECTION,
+
+		llmProvider: provider,
+		llmModel: process.env.LLM_MODEL,
+		llmApiKey: process.env.LLM_API_KEY,
+
+		uiPassword: process.env.UI_PASSWORD,
+
+		taskTimeoutMs,
+
+		// Orca Reach extensions (optional, with defaults)
+		maxTaskDepth: Number(process.env.MAX_TASK_DEPTH || 5),
+		pollIntervalMs: Number(process.env.POLL_INTERVAL_MS || 5000),
+		port: Number(process.env.PORT || 3000),
+		localDiskRoot: process.env.LOCAL_DISK_ROOT || process.cwd(),
+
+		// Generated at process start. Sessions do not need to survive a restart,
+		// so a random per-process secret is sufficient and avoids requiring yet
+		// another mandatory env var.
+		jwtSecret: require("crypto").randomBytes(32).toString("hex")
+	};
 }
+
+module.exports = { loadConfig };

@@ -1,57 +1,38 @@
-import { loadConfig } from './config.js';
-import { EventLog } from './log.js';
-import { createLlmAdapter } from './llm/index.js';
-import { Agent } from './agent.js';
-import { createServer } from './server.js';
+"use strict";
+
+const { loadConfig } = require("./config");
+const db = require("./db");
+const agentLoop = require("./agentLoop");
+const server = require("./server");
 
 async function main() {
-  let config;
-  try {
-    config = loadConfig();
-  } catch (error) {
-    console.error(`[orca] startup failed: ${error.message}`);
-    process.exit(1);
-  }
+	const config = loadConfig();
 
-  const log = new EventLog(config);
-  try {
-    await log.connect();
-  } catch (error) {
-    console.error(`[orca] could not connect to MongoDB at ${config.mongoUrl}: ${error.message}`);
-    process.exit(1);
-  }
-  console.log(`[orca] connected to ${config.mongoDb}/${config.mongoCollection}`);
+	const collection = await db.connect(config);
+	// eslint-disable-next-line no-console
+	console.log(`Orca Reach agent "${config.nodeId}" connected to ${config.mongoDb}.${config.mongoCollection}.`);
 
-  const adapter = createLlmAdapter(config);
-  const agent = new Agent({ config, log, adapter });
+	const httpServer = server.start(collection, config);
 
-  const server = config.cron != null ?
-    null :
-    createServer({ config, log }).listen(config.port, () => {
-      console.log(`[orca] frontend listening on http://localhost:${config.port}`);
-    });
+	const controller = new AbortController();
+	const loopPromise = agentLoop.start(collection, config, { signal: controller.signal });
 
-  agent.start();
+	async function shutdown() {
+		// eslint-disable-next-line no-console
+		console.log("Shutting down...");
+		controller.abort();
+		await Promise.race([loopPromise, new Promise((resolve) => setTimeout(resolve, 5000))]);
+		httpServer.close();
+		await db.close();
+		process.exit(0);
+	}
 
-  const shutdown = async (signal) => {
-    console.log(`[orca] ${signal} received, shutting down`);
-    if (server != null) server.close();
-    await agent.stop();
-    await log.close();
-    process.exit(0);
-  };
-  process.on('SIGINT', () => shutdown('SIGINT'));
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-
-  if(config.cron != null) {
-    setTimeout(() => {
-      console.log("JOB WINDOW EXPIRED - SHUTTING DOWN");
-      process.exit(0);
-    }, config.cron);
-  }
+	process.on("SIGINT", shutdown);
+	process.on("SIGTERM", shutdown);
 }
 
-main().catch((error) => {
-  console.error('[orca] fatal error:', error);
-  process.exit(1);
+main().catch((err) => {
+	// eslint-disable-next-line no-console
+	console.error("Orca Reach agent failed to start:", err);
+	process.exit(1);
 });

@@ -1,21 +1,22 @@
 {
-  "name": "orca-agent",
-  "version": "1.0.0",
-  "description": "A monolithic agent node that monitors a shared MongoDB event log and autonomously acts on tasks recorded therein.",
-  "type": "module",
+  "name": "orca-reach-agent",
+  "version": "0.1.0",
+  "description": "An Orca Agent implementing the base Orca task protocol plus Orca Reach (long-horizon decomposition/checkpointing and device execution conventions). Monolithic, MongoDB-backed.",
   "main": "src/index.js",
-  "scripts": {
-    "start": "node src/index.js",
-    "test": "node --test test/*.test.js"
-  },
+  "type": "commonjs",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/index.js"
   },
   "dependencies": {
     "cookie-parser": "^1.4.6",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.2",
-    "mongodb": "^6.8.0"
+    "mongodb": "^6.7.0",
+    "ssh2": "^1.15.0",
+    "ssh2-sftp-client": "^11.0.0"
   }
 }

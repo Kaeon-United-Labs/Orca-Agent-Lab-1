@@ -1,129 +1,76 @@
-const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
+"use strict";
 
-export function createGeminiAdapter({ model, apiKey }) {
-  let callCounter = 0;
-
-  return {
-    async *complete(messages, tools) {
-      const { systemInstruction, contents } = convertMessages(messages);
-
-      const body = {
-        contents,
-        ...(systemInstruction
-          ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
-          : {}),
-        ...(tools && tools.length > 0
-          ? {
-              tools: [
-                {
-                  functionDeclarations: tools.map((t) => ({
-                    name: t.name,
-                    description: t.description,
-                    parameters: stripUnsupportedSchemaKeys(t.parameters),
-                  })),
-                },
-              ],
-            }
-          : {}),
-      };
-
-      const url = `${BASE_URL}/${encodeURIComponent(model)}:generateContent`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify(body),
-      });
-
-      if (!response.ok) {
-        const detail = await safeText(response);
-        throw new Error(`Gemini API error ${response.status}: ${detail}`);
-      }
-
-      const data = await response.json();
-      const candidate = data.candidates?.[0];
-      let sawToolCall = false;
-
-      for (const part of candidate?.content?.parts ?? []) {
-        if (part.text) {
-          yield { type: 'text', text: part.text };
-        } else if (part.functionCall) {
-          sawToolCall = true;
-          // Gemini does not assign tool-call ids; synthesize stable ones.
-          callCounter += 1;
-          yield {
-            type: 'tool_call',
-            id: `${part.functionCall.name}-${callCounter}`,
-            name: part.functionCall.name,
-            args: part.functionCall.args ?? {},
-          };
-        }
-      }
-
-      yield {
-        type: 'done',
-        stopReason: sawToolCall ? 'tool_use' : candidate?.finishReason ?? 'stop',
-      };
-    },
-  };
+function toGeminiContents(messages) {
+	const out = [];
+	for (const m of messages) {
+		if (m.role === "user") {
+			out.push({ role: "user", parts: [{ text: m.content }] });
+		} else if (m.role === "assistant") {
+			const parts = [];
+			if (m.content) parts.push({ text: m.content });
+			for (const call of m.toolCalls || []) {
+				parts.push({ functionCall: { name: call.name, args: call.input } });
+			}
+			out.push({ role: "model", parts });
+		} else if (m.role === "tool") {
+			out.push({
+				role: "function",
+				parts: [{ functionResponse: { name: m.name, response: { result: m.content } } }]
+			});
+		}
+	}
+	return out;
 }
 
-function convertMessages(messages) {
-  let systemInstruction = null;
-  const contents = [];
-
-  const push = (role, part) => {
-    const last = contents[contents.length - 1];
-    if (last && last.role === role) {
-      last.parts.push(part);
-    } else {
-      contents.push({ role, parts: [part] });
-    }
-  };
-
-  for (const message of messages) {
-    if (message.role === 'system') {
-      systemInstruction = systemInstruction
-        ? `${systemInstruction}\n\n${message.content}`
-        : message.content;
-    } else if (message.role === 'user') {
-      push('user', { text: message.content });
-    } else if (message.role === 'assistant') {
-      if (message.content) push('model', { text: message.content });
-      for (const call of message.toolCalls ?? []) {
-        push('model', { functionCall: { name: call.name, args: call.args ?? {} } });
-      }
-    } else if (message.role === 'tool') {
-      push('user', {
-        functionResponse: {
-          name: message.name,
-          response: { result: message.content },
-        },
-      });
-    }
-  }
-
-  return { systemInstruction, contents };
+function toGeminiTools(tools) {
+	if (!tools || tools.length === 0) return undefined;
+	return [
+		{
+			functionDeclarations: tools.map((t) => ({
+				name: t.name,
+				description: t.description,
+				parameters: t.inputSchema
+			}))
+		}
+	];
 }
 
-/** Gemini accepts an OpenAPI-style schema subset; drop unsupported keys. */
-function stripUnsupportedSchemaKeys(schema) {
-  if (schema == null || typeof schema !== 'object') return schema;
-  if (Array.isArray(schema)) return schema.map(stripUnsupportedSchemaKeys);
-  const out = {};
-  for (const [key, value] of Object.entries(schema)) {
-    if (key === 'additionalProperties' || key === '$schema' || key === 'default') continue;
-    out[key] = stripUnsupportedSchemaKeys(value);
-  }
-  return out;
+async function invoke({ apiKey, model, system, messages, tools }) {
+	const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+	const res = await fetch(url, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			systemInstruction: { parts: [{ text: system }] },
+			contents: toGeminiContents(messages),
+			tools: toGeminiTools(tools)
+		})
+	});
+
+	if (!res.ok) {
+		throw new Error(`Gemini API error ${res.status}: ${await res.text()}`);
+	}
+
+	const data = await res.json();
+	const candidate = data.candidates && data.candidates[0];
+	const parts = (candidate && candidate.content && candidate.content.parts) || [];
+
+	let content = "";
+	const toolCalls = [];
+	let callIndex = 0;
+	for (const part of parts) {
+		if (part.text) content += part.text;
+		if (part.functionCall) {
+			toolCalls.push({
+				id: `${part.functionCall.name}-${callIndex++}`,
+				name: part.functionCall.name,
+				input: part.functionCall.args || {}
+			});
+		}
+	}
+
+	return { content, toolCalls, stopReason: candidate && candidate.finishReason };
 }
 
-async function safeText(response) {
-  try {
-    return await response.text();
-  } catch {
-    return '(no body)';
-  }
-}
+module.exports = { invoke };

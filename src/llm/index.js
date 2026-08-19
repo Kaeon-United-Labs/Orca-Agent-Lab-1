@@ -1,47 +1,36 @@
-import { createAnthropicAdapter } from './anthropic.js';
-import { createOpenAiAdapter } from './openai.js';
-import { createGeminiAdapter } from './gemini.js';
+"use strict";
+
+const anthropic = require("./anthropic");
+const openai = require("./openai");
+const gemini = require("./gemini");
 
 /**
- * Common adapter interface (spec 2.7.2)
- * -------------------------------------
- * Every adapter exposes:
- *
- *   complete(messages, tools) -> AsyncIterable<event>
- *
- * where `messages` is a provider-neutral history:
- *   { role: 'system',    content }
- *   { role: 'user',      content }
- *   { role: 'assistant', content, toolCalls?: [{ id, name, args }] }
- *   { role: 'tool',      toolCallId, name, content }
- *
- * `tools` is a list of { name, description, parameters } with JSON Schema
- * parameters, and the yielded events are normalized to:
- *   { type: 'text', text }
- *   { type: 'tool_call', id, name, args }
- *   { type: 'done', stopReason }
- *
+ * Each provider adapter exports a common invoke({apiKey, model, system,
+ * messages, tools}) interface returning {content, toolCalls, stopReason}.
  * The rest of the node interacts exclusively with this interface and
- * contains no provider-specific logic.
+ * contains no provider-specific logic (base spec §2.7.2).
+ *
+ * Grok has no dedicated adapter: it is implemented by pointing the OpenAI
+ * adapter at xAI's OpenAI-compatible endpoint, per the base spec.
  */
-export function createLlmAdapter(config) {
-  const { llmProvider, llmModel, llmApiKey } = config;
-  switch (llmProvider) {
-    case 'anthropic':
-      return createAnthropicAdapter({ model: llmModel, apiKey: llmApiKey });
-    case 'openai':
-      return createOpenAiAdapter({ model: llmModel, apiKey: llmApiKey });
-    case 'grok':
-      // Grok is the OpenAI adapter pointed at the x.ai endpoint (spec 2.7.2).
-      return createOpenAiAdapter({
-        model: llmModel,
-        apiKey: llmApiKey,
-        baseUrl: 'https://api.x.ai/v1',
-      });
-    case 'gemini':
-      return createGeminiAdapter({ model: llmModel, apiKey: llmApiKey });
-    default:
-      // loadConfig() already rejects unknown providers; this is a safeguard.
-      throw new Error(`Unrecognized LLM provider "${llmProvider}".`);
-  }
+function getAdapter(provider) {
+	switch (provider) {
+		case "anthropic":
+			return (args) => anthropic.invoke(args);
+		case "openai":
+			return (args) => openai.invoke(args);
+		case "gemini":
+			return (args) => gemini.invoke(args);
+		case "grok":
+			return (args) => openai.invoke({ ...args, baseUrl: "https://api.x.ai/v1" });
+		default:
+			throw new Error(`Unrecognized LLM provider "${provider}".`);
+	}
 }
+
+async function invoke(config, { system, messages, tools }) {
+	const adapter = getAdapter(config.llmProvider);
+	return adapter({ apiKey: config.llmApiKey, model: config.llmModel, system, messages, tools });
+}
+
+module.exports = { invoke };

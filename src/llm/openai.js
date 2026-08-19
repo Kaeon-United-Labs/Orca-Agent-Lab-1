@@ -1,102 +1,69 @@
-const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
+"use strict";
 
-export function createOpenAiAdapter({ model, apiKey, baseUrl = DEFAULT_BASE_URL }) {
-  const url = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
-
-  return {
-    async *complete(messages, tools) {
-      const body = {
-        model,
-        messages: convertMessages(messages),
-        ...(tools && tools.length > 0
-          ? {
-              tools: tools.map((t) => ({
-                type: 'function',
-                function: {
-                  name: t.name,
-                  description: t.description,
-                  parameters: t.parameters,
-                },
-              })),
-            }
-          : {}),
-      };
-
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-      });
-
-      if (!response.ok) {
-        const detail = await safeText(response);
-        throw new Error(`OpenAI-compatible API error ${response.status}: ${detail}`);
-      }
-
-      const data = await response.json();
-      const choice = data.choices?.[0];
-      const message = choice?.message ?? {};
-
-      if (message.content) {
-        yield { type: 'text', text: message.content };
-      }
-      for (const call of message.tool_calls ?? []) {
-        yield {
-          type: 'tool_call',
-          id: call.id,
-          name: call.function?.name,
-          args: parseArgs(call.function?.arguments),
-        };
-      }
-      yield { type: 'done', stopReason: choice?.finish_reason ?? 'stop' };
-    },
-  };
+function toOpenAIMessages(system, messages) {
+	const out = [{ role: "system", content: system }];
+	for (const m of messages) {
+		if (m.role === "user") {
+			out.push({ role: "user", content: m.content });
+		} else if (m.role === "assistant") {
+			out.push({
+				role: "assistant",
+				content: m.content || null,
+				...(m.toolCalls && m.toolCalls.length > 0
+					? {
+						tool_calls: m.toolCalls.map((c) => ({
+							id: c.id,
+							type: "function",
+							function: { name: c.name, arguments: JSON.stringify(c.input) }
+						}))
+					}
+					: {})
+			});
+		} else if (m.role === "tool") {
+			out.push({ role: "tool", tool_call_id: m.toolCallId, content: m.content });
+		}
+	}
+	return out;
 }
 
-function convertMessages(messages) {
-  const out = [];
-  for (const message of messages) {
-    if (message.role === 'system') {
-      out.push({ role: 'system', content: message.content });
-    } else if (message.role === 'user') {
-      out.push({ role: 'user', content: message.content });
-    } else if (message.role === 'assistant') {
-      const entry = { role: 'assistant', content: message.content || null };
-      if (message.toolCalls?.length) {
-        entry.tool_calls = message.toolCalls.map((call) => ({
-          id: call.id,
-          type: 'function',
-          function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
-        }));
-      }
-      out.push(entry);
-    } else if (message.role === 'tool') {
-      out.push({
-        role: 'tool',
-        tool_call_id: message.toolCallId,
-        content: message.content,
-      });
-    }
-  }
-  return out;
+function toOpenAITools(tools) {
+	return (tools || []).map((t) => ({
+		type: "function",
+		function: { name: t.name, description: t.description, parameters: t.inputSchema }
+	}));
 }
 
-function parseArgs(raw) {
-  if (raw == null || raw === '') return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return { _raw: raw };
-  }
+async function invoke({ apiKey, model, system, messages, tools, baseUrl }) {
+	const url = `${baseUrl || "https://api.openai.com/v1"}/chat/completions`;
+
+	const res = await fetch(url, {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			authorization: `Bearer ${apiKey}`
+		},
+		body: JSON.stringify({
+			model,
+			messages: toOpenAIMessages(system, messages),
+			tools: toOpenAITools(tools)
+		})
+	});
+
+	if (!res.ok) {
+		throw new Error(`OpenAI-compatible API error ${res.status}: ${await res.text()}`);
+	}
+
+	const data = await res.json();
+	const choice = data.choices[0];
+	const message = choice.message;
+
+	const toolCalls = (message.tool_calls || []).map((c) => ({
+		id: c.id,
+		name: c.function.name,
+		input: JSON.parse(c.function.arguments || "{}")
+	}));
+
+	return { content: message.content || "", toolCalls, stopReason: choice.finish_reason };
 }
 
-async function safeText(response) {
-  try {
-    return await response.text();
-  } catch {
-    return '(no body)';
-  }
-}
+module.exports = { invoke };
